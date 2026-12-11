@@ -1,0 +1,88 @@
+name: Windows 自动打包
+
+'on':
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: 安装依赖
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pip install -r requirements.txt pyinstaller
+      - name: 打包独立 EXE
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+          pyinstaller --noconfirm --clean --onefile --windowed `
+            --name "干部任免检索系统" `
+            --add-data "XXX干部任免审批表(模板).docx;." `
+            --hidden-import "cadre_core" `
+            --hidden-import "openpyxl" `
+            --hidden-import "docx" `
+            --hidden-import "pypdf" `
+            --hidden-import "PySide6.QtPrintSupport" `
+            --hidden-import "rapidocr_onnxruntime" `
+            "干部任免检索系统.py"
+      - name: 组装绿色免安装 ZIP
+        shell: pwsh
+        run: |
+          $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+          @'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          exe = Path("dist/干部任免检索系统.exe")
+          templates = Path("导入数据模板样例")
+          guide = Path("新手快速上手指南.txt")
+          libraries = ("任免文件库", "干部任免审批表库", "纪律处分文件库")
+
+          if not templates.is_dir():
+              raise FileNotFoundError(templates)
+          entries = sorted(templates.rglob("*"))
+          for entry in (templates, *entries, guide):
+              if entry.is_symlink() or entry.suffix.lower() == ".db":
+                  raise ValueError(f"绿色包禁止包含该路径：{entry}")
+
+          # 只从指定路径取文件，公文库的占位文件直接写入 ZIP。
+          with ZipFile("干部全周期管理系统_Windows绿色免安装版.zip", "w", ZIP_DEFLATED) as archive:
+              archive.write(exe, exe.name)
+              archive.write(templates, templates.as_posix())
+              for entry in entries:
+                  archive.write(entry, entry.as_posix())
+              if guide.is_file():
+                  archive.write(guide, guide.as_posix())
+              for library in libraries:
+                  archive.writestr(f"{library}/.gitkeep", "")
+          '@ | python -X utf8 -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-绿色免安装版
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            dist/干部任免检索系统.exe
+            干部全周期管理系统_Windows绿色免安装版.zip
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            dist/干部任免检索系统.exe
+            干部全周期管理系统_Windows绿色免安装版.zip

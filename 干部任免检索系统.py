@@ -1116,13 +1116,24 @@ class FullCadreMainWindow(QMainWindow):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setWordWrap(True)
+        self.table.setTextElideMode(Qt.ElideNone)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setMinimumSectionSize(38)
         self.table.verticalHeader().setDefaultSectionSize(38)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         self.table.horizontalHeader().setHighlightSections(False)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setSortingEnabled(True)
         self.table.horizontalHeader().setSortIndicatorShown(True)
         self.table.horizontalHeader().setSectionsClickable(True)
+
+        self._row_height_timer = QTimer(self)
+        self._row_height_timer.setSingleShot(True)
+        self._row_height_timer.setInterval(30)
+        self._row_height_timer.timeout.connect(self.adjust_table_row_heights)
+        self.table.horizontalHeader().sectionResized.connect(self.schedule_adjust_row_heights)
+        self.table.horizontalHeader().sortIndicatorChanged.connect(self.schedule_adjust_row_heights)
 
         self.table.setStyleSheet("""
             QTableWidget {
@@ -1291,20 +1302,20 @@ class FullCadreMainWindow(QMainWindow):
             self.display_cols = ["序号", "姓名", "人员身份", "岗位类别", "工作部门及职务", "级别", "性别", "出生年月", "年龄",
                                  "任现职时间", "现职务已任", "任同级时间", "同级别已任", "全日制学历学位", "在职学历学位", "职称",
                                  "政治面貌", "纪律/影响期预警", "亲属任职回避", "移动电话", "办公电话", "办公地址", "审批表状态", "缺失预警"]
-            widths = [50, 85, 80, 95, 210, 65, 50, 90, 50, 90, 90, 90, 90, 120, 120, 110, 85, 140, 140, 110, 100, 120, 110, 130]
+            widths = [50, 85, 96, 95, 340, 65, 50, 90, 50, 90, 90, 90, 90, 120, 120, 110, 85, 140, 140, 110, 100, 120, 110, 130]
 
         elif self.current_tab == "active_chu":
             self.display_cols = ["序号", "姓名", "处级归口类别", "工作部门及职务", "领导班子分管业务与部门", "级别", "性别", "出生年月", "年龄",
                                  "任现职时间", "任同级时间", "全日制学历学位", "在职学历学位", "职称", "政治面貌", "移动电话", "办公电话", "办公地址"]
-            widths = [50, 85, 140, 210, 240, 65, 50, 90, 50, 90, 90, 120, 120, 110, 85, 110, 100, 130]
+            widths = [50, 85, 140, 320, 300, 65, 50, 90, 50, 90, 90, 120, 120, 110, 85, 110, 100, 130]
 
         elif self.current_tab == "history_ke":
             self.display_cols = ["序号", "姓名", "人员身份", "岗位类别", "原工作部门及职务", "级别", "离岗类型", "离岗时间", "移动电话", "离岗说明"]
-            widths = [50, 90, 80, 95, 250, 75, 95, 105, 120, 220]
+            widths = [50, 90, 96, 95, 320, 75, 95, 105, 120, 220]
 
         else:
             self.display_cols = ["序号", "姓名", "原处级类别", "原工作部门及职务", "职务级别", "变动性质", "调离/批复时间", "去向及说明", "移动电话"]
-            widths = [50, 90, 130, 240, 75, 105, 110, 220, 120]
+            widths = [50, 90, 130, 320, 75, 105, 110, 220, 120]
 
         self.table.setColumnCount(len(self.display_cols))
         self.table.setHorizontalHeaderLabels(self.display_cols)
@@ -1498,6 +1509,8 @@ class FullCadreMainWindow(QMainWindow):
 
                 item = SmartTableWidgetItem(val, sort_key=sort_key)
                 item.setData(Qt.UserRole, cid)
+                if val and str(val).strip() not in ("", "—"):
+                    item.setToolTip(str(val))
 
                 if any(k in col_name for k in ["职务", "业务", "专业", "学校", "说明", "去向", "预警", "地址", "亲属"]):
                     item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -1522,6 +1535,26 @@ class FullCadreMainWindow(QMainWindow):
                 self.table.setItem(r_idx, c_idx, item)
 
         self.table.setSortingEnabled(True)
+        self.adjust_table_row_heights()
+
+    def schedule_adjust_row_heights(self, *_args):
+        """防抖调度行高重算，避免拖拽列宽或排序时频繁触发"""
+        if hasattr(self, "_row_height_timer"):
+            self._row_height_timer.start()
+
+    def adjust_table_row_heights(self):
+        """根据当前列宽与自动换行内容动态调整行高，确保工作部门及职务完整展示"""
+        row_count = self.table.rowCount()
+        if row_count == 0:
+            return
+        self.table.resizeRowsToContents()
+        min_row_height = 38
+        for r_idx in range(row_count):
+            h = self.table.rowHeight(r_idx)
+            if h < min_row_height:
+                self.table.setRowHeight(r_idx, min_row_height)
+            else:
+                self.table.setRowHeight(r_idx, h + 8)
 
     # ==================== 多标签链式自由叠加研判引擎 ====================
 
